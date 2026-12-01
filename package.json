@@ -1,6 +1,7 @@
 {
   "name": "ein-llc",
   "version": "0.3.0",
+  "mcpName": "io.github.epistemedeus/ein-llc",
   "description": "Local tools for US LLC paperwork and the EIN.LLC CLI",
   "type": "module",
   "license": "MIT",
