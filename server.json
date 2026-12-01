@@ -1,0 +1,58 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.epistemedeus/ein-llc",
+  "description": "US company + EIN in any state. 299 USD + state fee. Agent prepares; person reviews and pays.",
+  "title": "EIN.LLC: Form a US company",
+  "repository": {
+    "url": "https://github.com/epistemedeus/ein-llc-lean",
+    "source": "github"
+  },
+  "version": "2026.12.1",
+  "websiteUrl": "https://ein.llc/start.md",
+  "icons": [
+    {
+      "src": "https://ein.llc/apple-touch-icon.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "180x180"
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://ein.llc/mcp"
+    }
+  ],
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "authorityLetter": {
+        "checkUrl": "https://ein.llc/letter",
+        "signer": "person",
+        "tools": [
+          "draft_authority_letter",
+          "check_authority_letter"
+        ],
+        "url": "https://ein.llc/agent-authority-letter"
+      },
+      "description": "Form a US company in any state with an EIN. Your agent prepares the application; a person reviews and pays. 299 USD plus the state fee, one time through 2026-12-31; Wyoming total 399 USD. EIN support follows our demonstrated 2 to 3 business day route in qualifying cases. Start with assess_formation at https://ein.llc/mcp",
+      "pricing": {
+        "asOf": "2026-11-23",
+        "currency": "USD",
+        "serviceAmount": 299,
+        "validThrough": "2026-12-31",
+        "wyomingTotal": 399
+      }
+    }
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "ein-llc",
+      "version": "0.3.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
