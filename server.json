@@ -1,13 +1,19 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.epistemedeus/ein-llc",
-  "description": "US company + EIN in any state. 299 USD + state fee. Agent prepares; person reviews and pays.",
-  "title": "EIN.LLC: Form a US company",
+  "description": "US company formation and EIN for 299 USD plus the state fee, or EIN only for 149 USD.",
+  "version": "2026.12.3",
   "repository": {
     "url": "https://github.com/epistemedeus/ein-llc-lean",
     "source": "github"
   },
-  "version": "2026.12.1",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://ein.llc/mcp"
+    }
+  ],
+  "title": "EIN.LLC: US company formation and EIN",
   "websiteUrl": "https://ein.llc/start.md",
   "icons": [
     {
@@ -18,41 +24,32 @@
       ]
     }
   ],
-  "remotes": [
-    {
-      "type": "streamable-http",
-      "url": "https://ein.llc/mcp"
-    }
-  ],
   "_meta": {
     "io.modelcontextprotocol.registry/publisher-provided": {
+      "description": "Form a US company with an EIN for 299 USD plus the state fee. For an existing company, an EIN costs 149 USD. Connect at https://ein.llc/mcp. Use assess_formation to start a formation or open_paid_intake with a verified owner and confirmed EIN quote. After payment, follow the order link to complete the private intake.",
       "authorityLetter": {
+        "url": "https://ein.llc/agent-authority-letter",
         "checkUrl": "https://ein.llc/letter",
-        "signer": "person",
         "tools": [
           "draft_authority_letter",
           "check_authority_letter"
         ],
-        "url": "https://ein.llc/agent-authority-letter"
+        "signer": "person"
       },
-      "description": "Form a US company in any state with an EIN. Your agent prepares the application; a person reviews and pays. 299 USD plus the state fee, one time through 2026-12-31; Wyoming total 399 USD. EIN support follows our demonstrated 2 to 3 business day route in qualifying cases. Start with assess_formation at https://ein.llc/mcp",
       "pricing": {
-        "asOf": "2026-11-23",
         "currency": "USD",
         "serviceAmount": 299,
+        "wyomingTotal": 399,
+        "asOf": "2026-11-23",
         "validThrough": "2026-12-31",
-        "wyomingTotal": 399
+        "einOnlyAmount": 149
+      },
+      "cli": {
+        "registry": "npm",
+        "name": "ein-llc",
+        "version": "0.2.2",
+        "url": "https://www.npmjs.com/package/ein-llc/v/0.2.2"
       }
     }
-  },
-  "packages": [
-    {
-      "registryType": "npm",
-      "identifier": "ein-llc",
-      "version": "0.3.0",
-      "transport": {
-        "type": "stdio"
-      }
-    }
-  ]
+  }
 }
