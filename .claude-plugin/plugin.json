@@ -1,0 +1,10 @@
+{
+  "name": "ein-llc",
+  "version": "0.1.0",
+  "description": "Connect to EIN.LLC company formation and EIN tools over MCP.",
+  "author": {
+    "name": "EIN.LLC"
+  },
+  "repository": "https://github.com/epistemedeus/ein-llc",
+  "homepage": "https://ein.llc/start.md"
+}

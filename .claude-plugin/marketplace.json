@@ -1,0 +1,13 @@
+{
+  "name": "ein-llc-plugins",
+  "owner": {
+    "name": "EIN.LLC"
+  },
+  "plugins": [
+    {
+      "name": "ein-llc",
+      "source": "./"
+    }
+  ],
+  "description": "Connect to EIN.LLC company formation and EIN tools over MCP."
+}

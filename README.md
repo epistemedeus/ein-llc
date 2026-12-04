@@ -39,6 +39,57 @@ deno check --config jsr.json mod.ts
 deno run --cached-only --deny-net --config jsr.json mod.ts
 ```
 
+## Connect to hosted MCP
+
+Use the hosted EIN.LLC endpoint for formation assessments, applications and EIN workflows. The local stdio server above remains available for offline tools.
+
+### Claude Code
+
+The local marketplace install was tested on Claude Code 2.1.336. After these manifests reach the default branch, install with `--marketplace` (available since 2.1.292):
+
+```sh
+claude plugin install ein-llc --marketplace epistemedeus/ein-llc --scope user
+```
+
+Claude Code accepts this plugin from its marketplace. Validation reports a warning for the existing CLI files in `bin/`.
+
+To add the hosted server directly:
+
+```sh
+claude mcp add --transport http --scope user ein-llc https://ein.llc/mcp
+```
+
+### Cursor
+
+Merge these entries into `mcpServers` in `.cursor/mcp.json` or `~/.cursor/mcp.json`. Keep your other entries.
+
+```json
+{
+  "mcpServers": {
+    "ein-llc": {
+      "url": "https://ein.llc/mcp"
+    }
+  }
+}
+```
+
+- [Connect ein-llc in Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=ein-llc&config=eyJ1cmwiOiJodHRwczovL2Vpbi5sbGMvbWNwIn0%3D)
+
+Each link opens Cursor’s installation prompt. Review and approve the entry in the client.
+
+### Smithery direct URLs
+
+Smithery 1.2.0 can write these native connections from their public URLs. Claude Code entries are local to the project where you run the command.
+For a Cursor config with existing URL-only entries, merge the JSON above or use the install links. The Smithery writer can replace those existing entries with empty objects.
+Use the Cursor commands below with a fresh config or the tested explicit HTTP entries.
+
+```sh
+npx --yes smithery@1.2.0 --json mcp add https://ein.llc/mcp --client claude-code --name ein-llc
+npx --yes smithery@1.2.0 --json mcp add https://ein.llc/mcp --client cursor --name ein-llc
+```
+
+These commands save configuration. Use the client to connect and review each tool’s inputs and approval requirements. Smithery Registry publication is a separate service and was unverified.
+
 ## Example tool arguments
 
 **Delaware state fee planning.** Formation on May 31 has a $110 total through the first anniversary. Move the proposed date to June 1 and the $400 annual tax falls on the anniversary, for $510 total under the dated schedule.
