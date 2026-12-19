@@ -17,11 +17,16 @@ The MIT-licensed verifier, profile and schema in `lib/vendor/agent-authority-let
 
 The wrapper uses the upstream offline option with the exact dependency pins `ajv@8.20.0` and `jose@6.2.18`, both MIT. It reports token integrity and omits names and identifiers from results. An indicated action comes from the signed letter. It conveys no access to money or accounts and establishes neither the authenticity of caller-supplied keys nor the current authority of the agent. Key rotation is limited to the trusted public keys you supply. Revocation and replacement require a current issuer status check.
 
-## Filing rules
+## Form SS-4
+
+Reviewed December 19, 2026. The December 2026 [Form SS-4](https://www.irs.gov/pub/irs-pdf/fss4.pdf) shows the fields on page 1 and the single-member LLC case on page 2. Line 9b now covers all entity types. The owner enters the state of organization directly on the form.
+
+The December 2026 [instructions](https://www.irs.gov/pub/irs-pdf/iss4.pdf) explain the change on page 1. Page 3 reserves 7a and 7b for a minor applicant. For this LLC, 7c names the responsible individual. On 7d the owner enters an existing SSN or ITIN manually. Of the permitted alternatives for a person who lacks both and is ineligible for both, the draft uses `foreign`. Pages 5 and 6 cover the Form 5472 wording on 9a and 10, the no-employee entries, prior EIN history and signing authority.
+
+## Filing dates
 
 Sources reviewed November 25, 2026.
 
-- The SS-4 draft uses the December 2025 form and instructions, including lines 7b, 9a and 10 for the limited foreign-owned disregarded entity case. [Form SS-4](https://www.irs.gov/pub/irs-pdf/fss4.pdf), [IRS instructions](https://www.irs.gov/instructions/iss4).
 - The Form 5472 calculation uses the IRS treatment of a foreign-owned US disregarded entity, reportable transactions and the calendar-year pro forma Form 1120 filing schedule. Its shift covers the ordinary April weekend and DC Emancipation Day cases. It does not calculate a fiscal year, a filed extension or special relief. [Form 5472 instructions](https://www.irs.gov/instructions/i5472), [Form 1120 instructions](https://www.irs.gov/instructions/i1120), [IRS Notice 2011-17](https://www.irs.gov/pub/irs-drop/n-11-17.pdf).
 - Wyoming annual reports start the year after formation and are scheduled for the first of the anniversary month. The timeliness calculation applies the ordinary next-business-day rule and relevant listed state holidays. [First annual report](https://sos.wyo.gov/Forms/WyoBiz/What%27s_Next.pdf), [W.S. 16-4-303 and 304](https://wyoleg.gov/statutes/compress/title16.pdf), [State holidays](https://sos.wyo.gov/Holiday.aspx).
 - Delaware’s domestic LLC annual tax has a statutory June 1 date following the calendar year, including the year of formation. The tool returns that statutory date and assumes no special extension, cancellation or alternate treatment. [6 Del. C. § 18-1107](https://delcode.delaware.gov/title6/c018/sc11/index.html).

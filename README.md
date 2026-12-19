@@ -30,7 +30,7 @@ npx --yes github:epistemedeus/ein-llc
 }
 ```
 
-Append `#` and the full commit SHA to pin a specific source revision. From a clean source checkout, run `npm ci --ignore-scripts` followed by `node bin/ein-llc.mjs`. The local server reports **0.3.0**. CLI arguments, including `--version` and `--help`, run the bundled **CLI 0.2.2**. Some CLI commands use the EIN.LLC network service.
+Append `#` and the full commit SHA to pin a specific source revision. From a clean source checkout, run `npm ci --ignore-scripts` followed by `node bin/ein-llc.mjs`. The local server reports **0.4.0** at MCP initialization. CLI arguments, including `--version` and `--help`, run the bundled **CLI 0.2.2**. Some CLI commands use the EIN.LLC network service.
 
 For the [typed local entry point](mod.ts), tested with Deno 2.9.6:
 
@@ -102,7 +102,7 @@ For Wyoming, supply `wyomingAssetsCents` as the value of assets located and empl
 
 The [November 25, 2026 snapshot](lib/fee-snapshot.json) records each fee's official source and filing route. Complete totals cover an ordinary domestic LLC that stays active through the first anniversary. They exclude commercial registered agents, expedited service, EIN.LLC fees, penalties and separate costs triggered by business activity, nexus or local requirements. Other states return a formation charge and an unknown first-year total. A February 29 formation returns the formation charge and leaves the anniversary total open. Historical dates require the historical schedule.
 
-**Form SS-4 draft.** Start with facts you know. The tool returns usable lines and the specific fields still needed for this draft. Enter taxpayer numbers directly on the form.
+**Form SS-4 draft.** Call `draft_ss4` locally with placeholders for personal details. Keep taxpayer numbers, signatures and documents out of the client. This example uses the [December 2026 form](https://www.irs.gov/pub/irs-pdf/fss4.pdf).
 
 ```json
 {
@@ -110,9 +110,28 @@ The [November 25, 2026 snapshot](lib/fee-snapshot.json) records each fee's offic
   "purpose":"form_5472",
   "employmentAndWithholding":"none",
   "previouslyIssuedEin":false,
-  "legalName":"Example Studio LLC"
+  "legalName":"Example Studio LLC",
+  "mailingAddress":{"street":"Sample Street","locality":"Example City, WY 00000"},
+  "physicalAddress":"same_as_mailing",
+  "principalLocation":"Example County, WY",
+  "responsibleParty":"Example Owner",
+  "tinStatus":"unknown",
+  "businessStart":"2026-11-01",
+  "closingMonth":12,
+  "activity":"Other",
+  "otherActivity":"Software design",
+  "principalGoodsOrServices":"Design software interfaces"
 }
 ```
+
+This returns `needs_facts` with `missing: ["tinStatus"]`, `7c` set to `Example Owner` and `7d` set to `null`. Use `unknown` or omit `tinStatus` if a number is pending, the individual is eligible without one or you are unsure.
+
+- With `has_ssn_or_itin`, enter the individual's SSN or ITIN yourself on 7d.
+- Use `no_tin_and_ineligible` only if the individual has neither number and is ineligible for both. Only then does 7d say `foreign`. See the [instructions, page 3](https://www.irs.gov/pub/irs-pdf/iss4.pdf#page=3).
+
+Line 18 asks whether this LLC has ever received an EIN. Omit `previouslyIssuedEin` if unsure. A prior EIN is outside this draft's scope. Even with `draft_for_owner_review`, replace placeholders on the form, check all entries and follow `ownerActions` for review and signature. The tool does not determine eligibility or file anything.
+
+**Upgrading from 0.3.0.** Update your source pin, restart the client and check for server 0.4.0 and `formRevision: "2026-12"`. Regenerate saved drafts. Read `lines["7c"]` for the responsible individual's full name and `lines["7d"]` for the number instructions or entry. Lines 7a and 7b are for a minor applicant and both return `null` here. Line 9b now prompts you to enter the LLC's state of organization on the form.
 
 **Filing dates.** Supply known related-party and Part V transaction facts for the calendar year being assessed.
 
