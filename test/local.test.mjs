@@ -20,7 +20,7 @@ const ss4 = {
   employmentAndWithholding: "none",
   previouslyIssuedEin: false,
   legalName: "Example Draft LLC",
-  mailingAddress: { street: "100 Sample Street", locality: "Example City, 10000, Canada" },
+  mailingAddress: { street: "100 Sample Street", locality: "Example City, Ontario, A0A 0A0, Canada" },
   physicalAddress: "same_as_mailing",
   principalLocation: "Example City, Ontario, Canada",
   responsibleParty: "Example Owner",
@@ -65,21 +65,78 @@ async function authorityFixture() {
   return { jws: await sign(key), jwks: { keys: [key.publicJwk] }, asOf: "2026-11-25", action: "quote" };
 }
 
-test("SS-4 preserves supplied line facts, withholds taxpayer numbers, and reports missing qualifiers", () => {
+// December 2026 Form SS-4 p. 1 and instructions pp. 3, 5, 6.
+// Check the wire result against the form as well as against the local function.
+const manualTin = "[Enter SSN or ITIN directly on the form]";
+const ss4Cases = [
+  [ss4, "foreign", []],
+  [{ ...ss4, tinStatus: "has_ssn_or_itin" }, manualTin, []],
+  [{ ...ss4, tinStatus: "unknown" }, null, ["tinStatus"]],
+  [{ ...ss4, tinStatus: undefined }, null, ["tinStatus"]],
+  [{ ...ss4, responsibleParty: undefined }, "foreign", ["responsibleParty"]],
+  [{ ...ss4, responsibleParty: undefined, tinStatus: undefined }, null, ["responsibleParty", "tinStatus"]],
+  [{ ...ss4, previouslyIssuedEin: undefined }, "foreign", ["previouslyIssuedEin"]],
+];
+const invalidSs4 = [
+  ...["pending", "eligible_without_number", "unsure", "foreign", "", null, false].map(tinStatus => ({ tinStatus })),
+  { responsibleParty: " " }, { previouslyIssuedEin: "false" }, { businessStart: "2026-13-01" },
+  { ssn: "synthetic" }, { itin: "synthetic" }, { ein: "synthetic" }, { tin: "synthetic" },
+  { isMinor: true }, { minorTin: "synthetic" }, { signature: "synthetic" },
+  { entity: undefined }, { purpose: undefined }, { employmentAndWithholding: undefined },
+];
+
+function checkDraft(result, input, line7d, missing) {
+  const { lines, ownerActions } = result;
+  assert.equal(lines["7a"], null);
+  assert.equal(lines["7b"], null);
+  assert.equal(lines["7c"], input.responsibleParty ?? null);
+  assert.equal(lines["7d"], line7d);
+  assert.equal(result.status, missing.length ? "needs_facts" : "draft_for_owner_review");
+  assert.deepEqual(result.missing, missing);
+  assert.equal(lines["18"], missing.includes("previouslyIssuedEin") ? null : "No");
+  assert.equal(result.formRevision, "2026-12");
+  assert.equal(result.asOf, "2026-12-19");
+  assert.deepEqual(result.sources, ["https://www.irs.gov/pub/irs-pdf/iss4.pdf", "https://www.irs.gov/pub/irs-pdf/fss4.pdf"]);
+  assert.deepEqual(lines["9a"], { box: "Other", detail: "Foreign-owned U.S. disregarded entity-Form 5472" });
+  assert.match(lines["9b"], /state.*organized/i);
+  assert.deepEqual(lines["10"], { box: "Other", detail: "Foreign-owned U.S. disregarded entity filing Form 5472" });
+  assert.deepEqual(lines["13"], { agricultural: 0, household: 0, other: 0 });
+  assert.equal(lines["14"], null);
+  assert.equal(lines["15"], "N/A");
+  const actions = ownerActions.join(" ");
+  assert.match(actions, /7c.*individual/i);
+  assert.match(actions, /9b.*state/i);
+  assert.match(actions, /authorized.*sign by hand.*date/i);
+  assert.doesNotMatch(actions, /complete line 7[ab]/i);
+  if (line7d === manualTin) assert.match(actions, /7d.*SSN or ITIN.*form/);
+  if (line7d === "foreign") assert.match(actions, /7d.*ineligible for both/i);
+  else assert.doesNotMatch(actions, /\bforeign\b/i);
+}
+
+test("SS-4 uses the December 2026 line numbers and requires explicit facts", () => {
+  for (const [input, line7d, missing] of ss4Cases) checkDraft(draftSs4(input), input, line7d, missing);
   const result = draftSs4(ss4Input.parse(ss4));
-  assert.equal(result.status, "draft_for_owner_review");
-  assert.equal(result.lines["7b"], "foreign");
-  assert.match(result.lines["9a"].detail, /5472$/);
   assert.deepEqual(result.lines["16"], { box: "Other", detail: "Software design" });
-  assert.deepEqual(result.missing, []);
-  assert.equal(draftSs4({ ...ss4, tinStatus: "has_ssn_or_itin" }).lines["7b"], "[Enter SSN or ITIN directly on the form]");
   assert.deepEqual(draftSs4({ ...ss4, tinStatus: "unknown", otherActivity: undefined }).missing, ["tinStatus", "otherActivity"]);
-  assert.equal(draftSs4({ ...ss4, previouslyIssuedEin: true }).status, "unsupported");
+  const prior = draftSs4({ ...ss4, previouslyIssuedEin: true });
+  assert.equal(prior.status, "unsupported");
+  assert.deepEqual(prior.unsupported, ["previouslyIssuedEin"]);
+  assert.equal(prior.lines, undefined);
   assert.equal(draftSs4({ ...ss4, entity: "other" }).status, "unsupported");
+  assert.equal(draftSs4({ ...ss4, purpose: "other" }).status, "unsupported");
+  for (const key of ["entity", "purpose", "employmentAndWithholding"]) {
+    const unknown = draftSs4({ ...ss4, [key]: "unknown" });
+    assert.equal(unknown.status, "needs_facts");
+    assert.deepEqual(unknown.missing, [key]);
+    assert.equal(unknown.lines, undefined);
+  }
   assert.equal(draftSs4({ ...ss4, employmentAndWithholding: "some" }).status, "unsupported");
   assert.equal(draftSs4({ ...ss4, physicalAddress: { street: "P.O. BOX 10", locality: "Example" } }).status, "invalid_facts");
   assert.equal(ss4Input.safeParse({ ...ss4, businessStart: "2026-02-29" }).success, false);
-  assert.equal(ss4Input.safeParse({ ...ss4, ssn: "synthetic" }).success, false);
+  for (const fields of invalidSs4) {
+    assert.equal(ss4Input.safeParse({ ...ss4, ...fields }).success, false);
+    assert.throws(() => draftSs4({ ...ss4, ...fields }));
+  }
 });
 
 test("dates use stated transaction facts, calendar rules and first/next actual state obligations", () => {
@@ -238,10 +295,31 @@ test("installed stdio receives initialize, all local tools, failure recovery and
     assert.equal((await call("get_state_fees", { ...de, state: "WY", wyomingAssetsCents: 100_000_000 })).structuredContent.firstYearStateTotalCents, 30000);
     assert.equal((await call("get_state_fees", { ...de, state: "TN", memberCount: 7 })).structuredContent.formation.cents, 35000);
     assert.equal((await call("get_state_fees", { ...de, state: "FL" })).structuredContent.firstYearStateTotalCents, null);
-    const first = await call("draft_ss4", ss4);
-    assert.equal(first.structuredContent.lines["1"], ss4.legalName);
-    assert.equal((await call("draft_ss4", { ...ss4, businessStart: "2026-13-01" })).isError, true);
-    assert.deepEqual((await call("draft_ss4", ss4)).structuredContent, first.structuredContent);
+    async function draft(input) {
+      const reply = await call("draft_ss4", input);
+      assert.ok(!reply.isError);
+      assert.deepEqual(JSON.parse(reply.content[0].text), reply.structuredContent);
+      assert.deepEqual(reply.structuredContent, draftSs4(input));
+      return reply.structuredContent;
+    }
+    for (const [input, line7d, missing] of ss4Cases) checkDraft(await draft(input), input, line7d, missing);
+    const schema = list.tools.find(tool => tool.name === "draft_ss4").inputSchema;
+    assert.equal(schema.additionalProperties, false);
+    assert.deepEqual(schema.properties.tinStatus.enum, ["has_ssn_or_itin", "no_tin_and_ineligible", "unknown"]);
+    assert.equal(schema.properties.tinStatus.default, undefined);
+    assert.match(schema.properties.tinStatus.description, /ineligible.*pending/i);
+    assert.match(schema.properties.responsibleParty.description, /individual/i);
+    assert.equal((await draft({ ...ss4, previouslyIssuedEin: true })).status, "unsupported");
+    assert.equal((await draft({ ...ss4, purpose: "unknown" })).status, "needs_facts");
+    for (const fields of invalidSs4) {
+      const error = await call("draft_ss4", { ...ss4, ...fields });
+      assert.equal(error.isError, true);
+      assert.equal(error.structuredContent, undefined);
+    }
+    const next = { ...ss4, legalName: "Another Sample LLC", tinStatus: "has_ssn_or_itin" };
+    const recovered = await draft(next);
+    assert.equal(recovered.lines["1"], next.legalName);
+    checkDraft(recovered, next, manualTin, []);
     assert.equal((await call("get_compliance_deadlines", dates)).structuredContent.federal.due, "2027-04-15");
     const fixture = await authorityFixture();
     const proof = (await call("verify_authority_letter", fixture)).structuredContent;
