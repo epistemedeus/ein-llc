@@ -268,7 +268,7 @@ test("letter uses signature, schema, signed dates and scope, with live authority
 test("preserved CLI manifest verifies every bundled member", () => {
   const names = readdirSync("cli", { recursive: true, withFileTypes: true })
     .filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name).slice(4)).sort();
-  assert.equal(names.length, 45);
+  assert.equal(names.length, 48);
   assert.deepEqual(names, Object.keys(bundled.members).filter(name => !Object.hasOwn(bundled.excludedDocumentation, name)).sort());
   for (const name of names) assert.equal(createHash("sha256").update(readFileSync(join("cli", name))).digest("hex"), bundled.members[name], name);
 });

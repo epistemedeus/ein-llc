@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** SPDX-License-Identifier: MIT */
-import { runCli } from "../src/cli.mjs";
+import { runBin } from "../src/cli.mjs";
 
 // A closed stdout consumer (for example `| head -1`) must not produce a stack trace.
 process.stdout.on("error", (error) => {
@@ -9,7 +9,7 @@ process.stdout.on("error", (error) => {
 });
 
 try {
-  process.exitCode = await runCli(process.argv.slice(2), {
+  process.exitCode = await runBin(process.argv.slice(2), {
     env: process.env,
     stdin: process.stdin,
     stdout: process.stdout,

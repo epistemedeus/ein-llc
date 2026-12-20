@@ -2,6 +2,10 @@
 
 [![EIN LLC MCP server](https://glama.ai/mcp/servers/epistemedeus/ein-llc/badges/score.svg)](https://glama.ai/mcp/servers/epistemedeus/ein-llc)
 
+State filing fees for a new LLC are $100 in Wyoming and $110 in Delaware. [Compare six states and see the government sources (JSON)](https://ein.llc/api/agent/v1/compare-states).
+
+Already have a US company? [Check line 7 of Form SS-4](https://ein.llc/tools/ss4-check?utm_source=ein-tools&utm_medium=readme&utm_campaign=ss4-line7&utm_content=quickstart) before applying for an EIN.
+
 Prepare paperwork, plan state filing costs, check filing dates and verify signed letters on your machine. Once dependencies are installed, the local MCP server runs over stdio with no network connection, account or API key.
 
 | MCP tool | What you get |
@@ -13,7 +17,7 @@ Prepare paperwork, plan state filing costs, check filing dates and verify signed
 
 ## Connect over stdio
 
-After the release is on the default branch, use Node.js 22.12 or later and npm:
+Use Node.js 22.12 or later and npm.
 
 ```sh
 npx --yes github:epistemedeus/ein-llc
@@ -30,7 +34,7 @@ npx --yes github:epistemedeus/ein-llc
 }
 ```
 
-Append `#` and the full commit SHA to pin a specific source revision. From a clean source checkout, run `npm ci --ignore-scripts` followed by `node bin/ein-llc.mjs`. The local server reports **0.4.0** at MCP initialization. CLI arguments, including `--version` and `--help`, run the bundled **CLI 0.2.2**. Some CLI commands use the EIN.LLC network service.
+Append `#` and the full commit SHA to pin a specific source revision. From a clean source checkout, run `npm ci --ignore-scripts` followed by `node bin/ein-llc.mjs`. The local server reports **0.4.0** at MCP initialization.
 
 For the [typed local entry point](mod.ts), tested with Deno 2.9.6:
 
@@ -39,13 +43,27 @@ deno check --config jsr.json mod.ts
 deno run --cached-only --deny-net --config jsr.json mod.ts
 ```
 
+## Find an IRS application route with the CLI
+
+With arguments such as `--version` or `--help`, the GitHub package runs **CLI 0.2.3**. The `ein-route` command sends your answers to the hosted EIN.LLC service. Without arguments, the local stdio server stays offline.
+
+Agents should ask the caller for permission before sending these answers. Use only `true` or `false`. Keep personal identifiers private.
+
+For a Wyoming LLC with its principal place of business abroad and a responsible party with neither an SSN nor an ITIN, the options are **fax or mail**.
+
+```sh
+npx --yes github:epistemedeus/ein-llc ein-route --has-ssn-or-itin false --principal-business-in-us false --entity-formed-in-us true
+```
+
+Read `data.eligibleChannels` for the options. Both location flags count US territories as part of the US. If you don’t know where the company formed, omit `--entity-formed-in-us` for an incomplete answer. Use the formation record to answer `data.formationQuestion` before running again.
+
 ## Connect to hosted MCP
 
 Use the hosted EIN.LLC endpoint for formation assessments, applications and EIN workflows. The local stdio server above remains available for offline tools.
 
 ### Claude Code
 
-The local marketplace install was tested on Claude Code 2.1.336. After these manifests reach the default branch, install with `--marketplace` (available since 2.1.292):
+The local marketplace install was tested on Claude Code 2.1.336. Install with `--marketplace` (available since 2.1.292).
 
 ```sh
 claude plugin install ein-llc --marketplace epistemedeus/ein-llc --scope user

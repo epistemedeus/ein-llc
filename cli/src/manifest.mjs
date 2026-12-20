@@ -4,15 +4,24 @@
  *
  * Canonical operation IDs are the live service catalog's snake_case IDs
  * (GET /api/v1/service-catalog); `openapiOperationId` maps the camelCase ID in
- * GET /api/agent/v1/openapi.json. Routes match artifacts/api-server at
- * ein-llc-lean bb8be3107d6c4f8da264a33185c1ff2c6aed3cbe.
+ * GET /api/agent/v1/openapi.json.
  */
 
 export const MANIFEST_VERSION = "ein-llc.cli.manifest.v1";
 export const ENVELOPE_SCHEMA_VERSION = "ein-llc.cli.v1";
-export const CLI_VERSION = "0.2.2";
+export const CLI_VERSION = "0.2.3";
 
 const TRI = ["yes", "no", "unknown"];
+const DEADLINE_FLAGS = [
+  { name: "formation-state", param: "formationState", type: "string", minLength: 1, maxLength: 80, required: true, description: "WY, DE, NM, FL, TX, CA or the corresponding state name." },
+  { name: "formation-date", param: "formationDate", type: "date", required: true, description: "YYYY-MM-DD (1990 to 2100)." },
+  { name: "reportable-transactions", param: "reportableTransactions", type: "enum", enum: TRI },
+  { name: "part-v-transactions", param: "partVTransactions", type: "enum", enum: TRI },
+];
+const COMPLIANCE_HTTP = { method: "GET", path: "/api/agent/v1/compliance-deadlines" };
+const STATUS_HTTP = { method: "GET", path: "/api/agent/v1/applications/{applicationId}/status" };
+const STATUS_FLAGS = [{ name: "application-id", type: "string", minLength: 1, maxLength: 256, required: true, description: "Application id." }];
+const STATUS_WIRE = [{ component: "catalog", id: "get_application_status" }, { component: "openapi", id: "getApplicationStatus" }, { component: "ein-formation-http-client", id: "FormationHttpClient.status" }];
 
 /** Effects a caller can confirm. Read-only and local effects need no confirmation. */
 /**
@@ -33,8 +42,8 @@ export const PACKAGE_BUILD = Object.freeze({
 export const EFFECTS = ["anonymous_record_write", "provisional_application_write"];
 
 /**
- * What https://ein.llc actually serves, as observed on 2026-11-12 (catalog
- * 2026-10-01, OpenAPI info.version 2026-09-12.1). Per command:
+ * Discovery observations for https://ein.llc on 2026-12-01 (catalog
+ * 2026-11-23, OpenAPI info.version 2026-09-12.1). Per command:
  * - served: the route is in the live catalog and OpenAPI
  * - served_unlisted: the route answers but is not in the documented contract
  * - local: no request
@@ -42,8 +51,8 @@ export const EFFECTS = ["anonymous_record_write", "provisional_application_write
  */
 export const HOSTED = Object.freeze({
   origin: "https://ein.llc",
-  observedOn: "2026-11-12",
-  catalogVersion: "2026-10-01",
+  observedOn: "2026-12-01",
+  catalogVersion: "2026-11-23",
   openapiInfoVersion: "2026-09-12.1",
   statuses: {
     served: "Route is in the live service catalog and OpenAPI.",
@@ -68,6 +77,8 @@ const HOSTED_STATUS = Object.freeze({
   capabilities: "served",
   "compare-states": "served",
   "ein-route": "served",
+  corridor: "served_unlisted",
+  "5472-deadline": "served",
   "compliance deadlines": "served",
   assess: "served",
   prepare: "served",
@@ -75,6 +86,7 @@ const HOSTED_STATUS = Object.freeze({
   "task resume": "served",
   "task cancel": "local",
   status: "served",
+  quote: "served",
   doctor: "served_unlisted",
   claim: "human_only",
   checkout: "human_only",
@@ -123,6 +135,12 @@ const TASK_LAYER = Object.freeze({
   },
   "compare-states": { task: "knowledge.compare_states", wire: [{ component: "catalog", id: "compare_states" }, { component: "openapi", id: "compareStates" }], recovery: RECOVERY.read },
   "ein-route": { task: "knowledge.ein_route", wire: [{ component: "catalog", id: "explain_ein_route" }, { component: "openapi", id: "explainEinRoute" }], recovery: RECOVERY.read },
+  corridor: { task: "knowledge.corridor", wire: [{ component: "app", id: "GET /api/app/v1/route", schema: "ein.app.route.v1" }], recovery: RECOVERY.read },
+  "5472-deadline": {
+    task: "knowledge.form_5472_deadline",
+    wire: [{ component: "catalog", id: "get_compliance_deadlines" }, { component: "openapi", id: "getComplianceDeadlines" }],
+    recovery: RECOVERY.read,
+  },
   "compliance deadlines": {
     task: "knowledge.compliance_deadlines",
     wire: [
@@ -153,9 +171,10 @@ const TASK_LAYER = Object.freeze({
   "task cancel": { task: "task.cancel_local", wire: [{ component: "activation-continuation", id: "cancel" }], recovery: RECOVERY.local },
   status: {
     task: "formation.status",
-    wire: [{ component: "catalog", id: "get_application_status" }, { component: "openapi", id: "getApplicationStatus" }, { component: "ein-formation-http-client", id: "FormationHttpClient.status" }],
+    wire: STATUS_WIRE,
     recovery: RECOVERY.status,
   },
+  quote: { task: "formation.quote", wire: STATUS_WIRE, recovery: RECOVERY.status },
   doctor: { task: "meta.doctor", wire: [{ component: "http", id: "GET /api/healthz", listed: false }], recovery: RECOVERY.read },
   claim: { task: "human.claim", wire: [{ component: "catalog", id: "request_operator_action" }, { component: "openapi", id: "claimApplication", authority: "human (FirebaseIdToken)" }], recovery: RECOVERY.human },
   checkout: { task: "human.checkout", wire: [{ component: "catalog", id: "request_operator_action", payment: "human-checkout" }], recovery: RECOVERY.human },
@@ -169,7 +188,7 @@ export const GROUP_SUMMARIES = Object.freeze({
   meta: "Help, version, schema and doctor.",
   discovery: "What the origin serves, from its live catalog and OpenAPI.",
   knowledge: "Read-only reference answers (no credentials).",
-  formation: "The task journey: assess, prepare, status.",
+  formation: "Assess, prepare, read status and view the saved quote.",
   task: "The local 0600 task record and recovery.",
   human_only: "Human steps the CLI refuses.",
 });
@@ -179,7 +198,7 @@ export const GLOBAL_FLAGS = Object.freeze([
   { name: "origin", type: "string", description: "API origin, scheme and host only (default EIN_LLC_ORIGIN or https://ein.llc). http is allowed only for loopback." },
   { name: "timeout-ms", type: "integer", min: 1, max: 60000, description: "Per-request deadline (default 15000, max 60000)." },
   { name: "max-response-bytes", type: "integer", min: 1, max: 4194304, description: "Per-response bound (default 1048576, max 4194304)." },
-  { name: "retries", type: "integer", min: 0, max: 3, description: "Bounded retries for read-only GETs on unavailable or rate_limited (default 0, backoff 250 ms doubling)." },
+  { name: "retries", type: "integer", min: 0, max: 3, description: "Bounded retries for temporary read failures (default 0, backoff 250 ms doubling)." },
   { name: "correlation-id", type: "string", pattern: "^ae:corr:v1:[A-Za-z0-9_-]{22}$", description: "Optional non-authorizing correlation id (Agent Entry task-continuation v1 format). Echoed as correlationId; never sent to the server, never a credential." },
   { name: "json", type: "switch", description: "Machine output. Already the default; accepted for clarity." },
   { name: "help", alias: "h", type: "switch", description: "Show help for the command." },
@@ -195,6 +214,11 @@ export const SCHEMA_SOURCES = Object.freeze({
   catalog: "https://ein.llc/api/v1/service-catalog",
   localValidators: "ein-formation-http-client client.mjs (validateAssessmentInput, validateApplicationId)",
 });
+
+export const EIN_ROUTE_EXAMPLE = {
+  command: "ein-llc ein-route --has-ssn-or-itin false --principal-business-in-us false --entity-formed-in-us true",
+  why: "Wyoming LLC with its principal business abroad. The responsible party has neither an SSN nor an ITIN.",
+};
 
 export const COMMANDS = Object.freeze([
   {
@@ -251,14 +275,40 @@ export const COMMANDS = Object.freeze([
     group: "knowledge",
     operationId: "explain_ein_route",
     openapiOperationId: "explainEinRoute",
-    summary: "Explain the IRS EIN channel for these facts.",
+    summary: "Find IRS options for a new EIN. Use true for yes and false for no. Keep IDs private.",
     effect: "read_only",
     auth: "none",
     http: { method: "GET", path: "/api/agent/v1/ein-route" },
     flags: [
-      { name: "has-ssn-or-itin", param: "hasSsnOrItin", type: "boolean", required: true, description: "Responsible party has an SSN or ITIN." },
-      { name: "principal-business-in-us", param: "principalBusinessInUs", type: "boolean", required: true, description: "Principal place of business is in the United States." },
+      { name: "has-ssn-or-itin", param: "hasSsnOrItin", type: "boolean", required: true, description: "Does the responsible party have a valid SSN or ITIN?" },
+      { name: "principal-business-in-us", param: "principalBusinessInUs", type: "boolean", required: true, description: "Is the principal place of business in the US or a US territory?" },
+      { name: "entity-formed-in-us", param: "entityFormedInUs", type: "boolean", description: "Was the entity formed in the US or a US territory? Omit if unknown for a partial answer." },
     ],
+  },
+  {
+    command: "corridor",
+    group: "knowledge",
+    summary: "Get the country-specific route, source links and available offers for a goal.",
+    effect: "read_only",
+    auth: "none",
+    http: { method: "GET", path: "/api/app/v1/route" },
+    flags: [
+      { name: "country", param: "country", type: "string", pattern: "^[A-Za-z]{2}$", required: true, description: "ISO 3166-1 alpha-2 country code." },
+      { name: "goal", param: "goal", type: "enum", enum: ["stripe", "google_play", "paypal", "bank_account", "ai_agent_payments", "formation", "android_verification", "x_payouts"], required: true },
+      { name: "locale", param: "locale", type: "string", pattern: "^[a-z]{2,3}$", default: "en", description: "EIN.LLC language code. Defaults to en." },
+    ],
+  },
+  {
+    command: "5472-deadline",
+    group: "knowledge",
+    operationId: "get_compliance_deadlines",
+    openapiOperationId: "getComplianceDeadlines",
+    summary: "Get Form 5472 filing obligations and source links for a foreign-owned single-member LLC.",
+    effect: "read_only",
+    auth: "none",
+    http: COMPLIANCE_HTTP,
+    queryDefaults: { entityType: "single-member-llc", ownerResidency: "foreign" },
+    flags: DEADLINE_FLAGS,
   },
   {
     command: "compliance deadlines",
@@ -268,7 +318,7 @@ export const COMMANDS = Object.freeze([
     summary: "Read dated compliance obligations. --format ics returns the same obligations as a bounded iCalendar string.",
     effect: "read_only",
     auth: "none",
-    http: { method: "GET", path: "/api/agent/v1/compliance-deadlines" },
+    http: COMPLIANCE_HTTP,
     variants: {
       ics: {
         operationId: "get_compliance_calendar",
@@ -280,10 +330,7 @@ export const COMMANDS = Object.freeze([
     flags: [
       { name: "entity-type", param: "entityType", type: "enum", enum: ["single-member-llc", "multi-member-llc", "corporation"], required: true },
       { name: "owner-residency", param: "ownerResidency", type: "enum", enum: ["foreign", "us"], required: true },
-      { name: "formation-state", param: "formationState", type: "string", minLength: 1, maxLength: 80, required: true },
-      { name: "formation-date", param: "formationDate", type: "date", required: true, description: "YYYY-MM-DD." },
-      { name: "reportable-transactions", param: "reportableTransactions", type: "enum", enum: TRI },
-      { name: "part-v-transactions", param: "partVTransactions", type: "enum", enum: TRI },
+      ...DEADLINE_FLAGS,
       { name: "format", type: "enum", enum: ["json", "ics"], default: "json", local: true, description: "json (default) or ics." },
     ],
   },
@@ -318,7 +365,7 @@ export const COMMANDS = Object.freeze([
     group: "formation",
     operationId: "prepare_application",
     openapiOperationId: "prepareApplication",
-    summary: "Bound prepare for the task's stored assessment, recipient and operation id, through tools/activation-continuation. Previews unless confirmed. Stops before the human claim.",
+    summary: "Preview an application using the stored assessment, recipient and operation id. Confirm to prepare it for the recipient to claim.",
     effect: "provisional_application_write",
     effectNote: "Creates or recovers one provisional application bound to assessmentId + intendedEmail + operationId. No claim, checkout, payment, filing or signing.",
     dispatch: "explicit_confirmation",
@@ -334,7 +381,7 @@ export const COMMANDS = Object.freeze([
   {
     command: "task show",
     group: "task",
-    summary: "Show the stored task record (redacted view from tools/activation-continuation). No network.",
+    summary: "Read a redacted copy of the saved task on this device.",
     effect: "local_read",
     auth: "none",
     flags: [{ name: "task-file", type: "string", minLength: 1, maxLength: 4096, local: true, description: "Default EIN_CONTINUATION_FILE." }],
@@ -373,8 +420,19 @@ export const COMMANDS = Object.freeze([
     summary: "Read redacted application status with a human-issued grant from EIN_AGENT_GRANT or EIN_AGENT_GRANT_FILE, sent only to EIN_AGENT_GRANT_ORIGIN.",
     effect: "read_only",
     auth: "agent_grant",
-    http: { method: "GET", path: "/api/agent/v1/applications/{applicationId}/status" },
-    flags: [{ name: "application-id", type: "string", minLength: 1, maxLength: 256, required: true, description: "Application id." }],
+    http: STATUS_HTTP,
+    flags: STATUS_FLAGS,
+  },
+  {
+    command: "quote",
+    group: "formation",
+    operationId: "get_application_status",
+    openapiOperationId: "getApplicationStatus",
+    summary: "Read the application's saved quote with its status grant. An application without a saved quote returns null.",
+    effect: "read_only",
+    auth: "agent_grant",
+    http: STATUS_HTTP,
+    flags: STATUS_FLAGS,
   },
   {
     command: "doctor",
@@ -434,6 +492,7 @@ function flagSchema(flag) {
       return {
         type: "string",
         ...(flag.pattern ? { pattern: flag.pattern } : {}),
+        ...(flag.default !== undefined ? { default: flag.default } : {}),
         ...(flag.minLength != null ? { minLength: flag.minLength } : {}),
         ...(flag.maxLength != null ? { maxLength: flag.maxLength } : {}),
       };
@@ -471,6 +530,7 @@ export function describeCommand(entry) {
     wire: taskLayer(entry).wire,
     recovery: taskLayer(entry).recovery,
     http: entry.http ?? null,
+    ...(entry.queryDefaults ? { queryDefaults: entry.queryDefaults } : {}),
     ...(entry.variants ? { variants: entry.variants } : {}),
     args: entry.args ?? [],
     flags: flagsJsonSchema(entry),

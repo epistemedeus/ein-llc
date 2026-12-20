@@ -46,6 +46,8 @@ const CATEGORY_BY_CODE = Object.freeze({
   prepare_refused: "input",
   task_input_required: "input",
   identity_changed: "input",
+  operation_identity_conflict: "input",
+  operation_payload_mismatch: "input",
   assessment_expired: "input",
   assessment_already_bound: "input",
   // auth and human authority (3)
@@ -121,6 +123,8 @@ const RECOVERY_BY_CODE = Object.freeze({
   prepare_refused: ["stop", "The assessment outcome is terminal or unknown. Do not prepare, claim or pay."],
   task_input_required: ["provide_input", "Pipe one JSON task object."],
   identity_changed: ["stop", "The server returned a different application for this operation. Do not replace it."],
+  operation_identity_conflict: ["stop", "Keep the recorded operation id and recover the original case through its status grant or human review."],
+  operation_payload_mismatch: ["stop", "Recover with the original bound preparation and operation id."],
   assessment_expired: ["explicit_reassess", "The assessment expired before a case existed. Reassess deliberately; the operation id is kept."],
   assessment_already_bound: ["status_when_granted", "The server kept the existing case. Use status with a human-issued grant. Do not prepare again."],
   capability_unavailable: ["rediscover", "The current catalog does not offer this operation. Run `ein-llc capabilities`."],
@@ -224,7 +228,7 @@ export function toPublicError(error, { readOnly = false, redact = (s) => s } = {
     message = error.message;
     status = error.status ?? 401;
   }
-  const retryable = (error instanceof CliError && error.retryable) || (readOnly && RETRYABLE_READ_CODES.has(code));
+  const retryable = (error instanceof CliError && error.retryable) || (readOnly && isRetryableRead({ code, status }));
   return {
     code,
     category: categoryOf(code),
@@ -239,5 +243,30 @@ export function toPublicError(error, { readOnly = false, redact = (s) => s } = {
 }
 
 export function isRetryableRead(publicError) {
-  return RETRYABLE_READ_CODES.has(publicError.code);
+  return RETRYABLE_READ_CODES.has(publicError.code) &&
+    (publicError.status == null || publicError.status === 429 || publicError.status >= 500);
+}
+
+/** Keep HTTP failures typed even when a proxy sends HTML or a misleading JSON body. */
+export function readFetch(fetch) {
+  return async (url, options) => {
+    const response = await fetch(url, options);
+    if (response.status < 400 || response.redirected || (response.url && response.url !== new URL(url).href)) return response;
+    void response.body?.cancel?.().catch(() => {});
+    return new Response(null, { status: response.status });
+  };
+}
+
+export async function withReadRetries(ctx, read) {
+  const attempts = (ctx.retries ?? 0) + 1;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await read();
+    } catch (error) {
+      const failure = toPublicError(error, { readOnly: true });
+      if (attempt + 1 >= attempts || !isRetryableRead(failure)) throw error;
+      ctx.diagnostic(`retrying after ${failure.code} (attempt ${attempt + 2} of ${attempts})`);
+      await ctx.sleep(250 * 2 ** attempt);
+    }
+  }
 }

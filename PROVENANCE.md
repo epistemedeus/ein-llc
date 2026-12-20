@@ -1,6 +1,6 @@
 # Provenance
 
-The bundled CLI is version 0.2.2, from source commit `2322e6b8afa2916bb326f5454fbf78126d6c3a99`, tree `591908fb1e2824c9a7019f696386b2fd21d45973`. Its qualified archive SHA-256 is `d56cfbfd25578b463bd63b03c6391aebe454b393cc39ff00d1c4bd5970c3682b`. The [member manifest](cli-members.json) pins the 45 bundled files and two omitted upstream documentation files. The launcher still passes all CLI arguments through, with standalone `--version` as an alias for `version`.
+The bundled CLI is version 0.2.3, from source commit `27946d6ae27bd832fe025aacf09ee45d478b9a10`, tree `abbc736e77323c31bedfdf764433b9113df092e5`. The 100,421-byte standalone archive has SHA-256 `dd9d47eeb3026ffe1b46b304b10f247f1a0dc44e318586a5754ff6b3cb153efc`. The [member manifest](cli-members.json) pins all 48 files, including the [CLI exit codes](cli/README.md#exit-codes) and the [Apache 2.0 license for the recovery helpers](cli/vendor/commons-contract/LICENSE). The launcher still passes all CLI arguments through, with standalone `--version` as an alias for `version`.
 
 The local server uses the [official TypeScript MCP SDK 1.32.2](https://github.com/modelcontextprotocol/typescript-sdk/tree/3b73021a0a2272c0c04c3917bcdb03398b3ec63f) (MIT), its stdio transport and Zod 4.6.7 (MIT). The former remote adapter remains in [the previous source](https://github.com/epistemedeus/ein-llc/tree/29dd24822c7213ee969f5628578d8b740fb58810). npm and Deno dependency locks retain their exact closures and integrity pins.
 
