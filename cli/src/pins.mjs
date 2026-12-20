@@ -1,11 +1,6 @@
 /** SPDX-License-Identifier: MIT
- * Compatibility floor: the runtime bytes of EIN.LLC's selected continuation
- * archive (v0.1.6, served at https://ein.llc/downloads/ and committed under
- * artifacts/ein-llc/public/downloads/ at ein-llc-lean@bb8be310), which vendors
- * ein-formation-http-client 0.1.1 (reviewed runtime 7f5165b5). The repo
- * siblings tools/activation-continuation and tools/public-ein-http-client at
- * bb8be310 have identical runtime bytes. The CLI still runs on a
- * mismatch: `ein-llc version` reports it, tests fail and the pack refuses to build.
+ * The selected continuation archive includes ein-formation-http-client 0.1.1.
+ * The build verifies its bytes. Use ein-llc version to check installed files.
  */
 
 export const SELECTED_ARCHIVE = Object.freeze({
@@ -64,12 +59,7 @@ export function expectedSha256(component, rel) {
     : ARCHIVE_FILE_SHA256[`vendor/ein-formation-http-client/${rel}`];
 }
 
-/**
- * License ruling (Root, via lead, 2026-11-12): MIT, "Copyright (c) 2026
- * EIN.LLC / Epistemedeus", the notice of tools/activation-continuation/LICENSE
- * at bb8be310, byte for byte. It ships as this package's LICENSE and as the
- * LICENSE next to each vendored member set. No repo-wide LICENSE.
- */
+/** The package and both bundled clients carry the same MIT notice. */
 export const LICENSE_NOTICE = Object.freeze({
   spdx: "MIT",
   holder: "EIN.LLC / Epistemedeus",

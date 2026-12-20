@@ -16,7 +16,7 @@ import { accessSync, constants as fsConstants, lstatSync, readFileSync } from "n
 import { dirname, resolve } from "node:path";
 import { Readable } from "node:stream";
 
-import { CliError } from "./errors.mjs";
+import { CliError, readFetch, withReadRetries } from "./errors.mjs";
 import { readJsonObject, MAX_INPUT_BYTES } from "./input.mjs";
 import { continuationClient } from "./locate.mjs";
 import { HOSTED, taskLayer } from "./manifest.mjs";
@@ -347,11 +347,23 @@ function boundary(record) {
   };
 }
 
+function reviewRecovery(record) {
+  if (prepared(record)) return null;
+  if (record?.phase === "assessed") return ASSESSMENT_RECOVERY;
+  return {
+    action: "stop",
+    instruction: "Use `ein-llc task show --task-file FILE` with your saved task to check the next step.",
+  };
+}
+
 function humanStepRefusal(tc, record, what) {
+  const recovery = reviewRecovery(record);
   return new CliError({
     code: "human_step_required",
-    message: `${what} refused: application is prepared; the next step is the human claim. Nothing was sent.`,
-    recovery: {
+    message: recovery
+      ? "Check the next step in your saved task."
+      : `${what} refused: application is prepared; the next step is the human claim. Nothing was sent.`,
+    recovery: recovery ?? {
       action: "human_claims_at_review_url",
       instruction: "The intended recipient opens the review URL, claims and decides. Use `ein-llc status` with a human-issued grant to read progress.",
       ...(record?.reviewUrl ? { reviewUrl: record.reviewUrl } : {}),
@@ -394,9 +406,53 @@ function prepared(record) {
   return Boolean(record?.applicationId) && record.phase !== "prepare_uncertain";
 }
 
+const ASSESSMENT_RECOVERY = {
+  action: "stop",
+  instruction: "Run `ein-llc task show --task-file FILE` to review your assessment and its next steps.",
+};
+
+// Use the continuation's allowlist even when an older record has stale hints.
+function prepareRefusal({ assessment, assessmentExpired, phase }, catalog) {
+  if (phase === "assess_uncertain") {
+    return {
+      code: "unknown_outcome",
+      message: "The assess reply was lost.",
+      recovery: { action: "explicit_reassess", instruction: "Review the task with `ein-llc task show` before reassessing." },
+    };
+  }
+  if (!str(assessment?.id)) return { code: "not_assessed", message: "the task has no stored assessment" };
+  if (assessment.terminal || !catalog.CLAIMABLE_OUTCOMES.has(assessment.outcome)) {
+    return { code: "prepare_refused", message: "Follow the next steps in your assessment.", recovery: ASSESSMENT_RECOVERY };
+  }
+  if (assessmentExpired) return { code: "assessment_expired", message: "The stored assessment expired." };
+  return null;
+}
+
+function assessmentView(ctx, tc, { record, view }) {
+  if (view.nextAction?.kind === "prepare_for_human_claim" && prepareRefusal(record, tc.cont.catalog)) {
+    // Correct the public readback only. Keep the original recovery record intact.
+    view = {
+      ...view,
+      offer: null,
+      assessment: { ...view.assessment, terminal: true },
+      nextAction: {
+        kind: "stop",
+        outcome: view.assessment.outcome,
+        instruction: str(view.assessment.nextSteps?.[0]) ?? "Review your assessment before continuing.",
+      },
+    };
+  }
+  return redactView(ctx, view);
+}
+
 // ---------- assess ----------
 
-export async function assess(ctx, { entry, flags }) {
+// Keep explicit inputs in command templates without printing their values.
+function taskOptions(flags, global) {
+  return (global.origin ? " --origin ORIGIN" : "") + (flags["task-file"] ? " --task-file FILE" : "");
+}
+
+export async function assess(ctx, { entry, flags, global }) {
   const body = await readJsonObject(ctx, flags);
   const validated = ctx.pub.client.validateAssessmentInput(body, { intendedEmail: true });
   if (Buffer.byteLength(JSON.stringify(validated), "utf8") > MAX_INPUT_BYTES) {
@@ -404,6 +460,13 @@ export async function assess(ctx, { entry, flags }) {
   }
   const send = confirmed(entry, flags) && flags["dry-run"] !== true;
   const taskFile = taskFileOf(ctx, flags);
+  if (taskFile && validated.intendedEmail !== undefined) {
+    throw new CliError({
+      code: "invalid_input",
+      field: "intendedEmail",
+      message: "Remove intendedEmail from the assessment JSON. Supply --intended-email when you prepare.",
+    });
+  }
   if (!send) {
     return {
       origin: ctx.origin,
@@ -420,19 +483,12 @@ export async function assess(ctx, { entry, flags }) {
         paymentAuthority: false,
       },
       next: [{
-        command: `ein-llc assess --confirm-effect ${entry.effect}${taskFile ? "" : " --task-file FILE"}`,
-        why: "Send it. With a task file the assessment is kept in a resumable 0600 record for prepare.",
+        command: `ein-llc assess${taskOptions(flags, global)}${flags.input ? " --input FACTS" : ""} --confirm-effect ${entry.effect}`,
+        why: taskFile ? "Use the same facts and task file to save your assessment." : "Use the same facts to get your assessment.",
       }],
     };
   }
   if (taskFile) {
-    if (validated.intendedEmail !== undefined) {
-      throw new CliError({
-        code: "invalid_input",
-        field: "intendedEmail",
-        message: "with a task file, pass the recipient as --intended-email or EIN_CONTINUATION_INTENDED_EMAIL, not in the JSON",
-      });
-    }
     const tc = await taskContext(ctx, flags, { create: true });
     refuseCancelled(tc.record);
     // Persist the task record (origin, task id, operation id) before the POST.
@@ -441,18 +497,23 @@ export async function assess(ctx, { entry, flags }) {
       stdin: Readable.from([Buffer.from(JSON.stringify(validated))]),
       kind: "assess",
     });
+    const continuation = assessmentView(ctx, tc, result);
+    // A cached assessment only refreshes discovery. Count the write itself.
+    const dispatched = tc.guard.dispatches > 0;
     return {
       origin: ctx.origin,
       data: {
-        dispatched: true,
-        effects: effects(entry, true),
+        dispatched,
+        effects: effects(entry, dispatched),
         task: taskSummary(tc, result.record),
         recovery: recoveryOut(entry, tc),
-        continuation: redactView(ctx, result.view),
+        continuation,
         filingAuthorization: false,
         paymentAuthority: false,
       },
-      next: [{ command: "ein-llc prepare --task-file FILE --intended-email EMAIL", why: "Preview the bound prepare for a claimable outcome." }],
+      next: continuation.nextAction?.kind === "prepare_for_human_claim"
+        ? [{ command: `ein-llc prepare${taskOptions(flags, global)} --intended-email EMAIL`, why: "Preview the bound prepare for a claimable outcome." }]
+        : [],
     };
   }
   const client = new ctx.pub.client.FormationHttpClient({
@@ -487,15 +548,18 @@ export async function assess(ctx, { entry, flags }) {
 
 // ---------- prepare and task commands ----------
 
-export async function prepare(ctx, { entry, flags }) {
+export async function prepare(ctx, { entry, flags, global }) {
   const tc = await taskContext(ctx, flags);
   const record = tc.record;
   if (!record) throw new CliError({ code: "continuation_absent", message: "no task record; run assess with --task-file first" });
   refuseCancelled(record);
   if (prepared(record)) throw humanStepRefusal(tc, record, "prepare");
   if (record.phase === "prepare_uncertain") throw lostPrepareRefusal(tc, record, "prepare will not re-send");
-  if (!record.assessment?.id) throw new CliError({ code: "not_assessed", message: "the task has no stored assessment" });
+  const refusal = prepareRefusal(record, tc.cont.catalog);
+  if (refusal) throw new CliError(refusal);
   if (!confirmed(entry, flags)) {
+    const options = taskOptions(flags, global);
+    const recipient = flags["intended-email"] ? " --intended-email EMAIL" : "";
     return {
       origin: ctx.origin,
       operationId: entry.operationId,
@@ -503,7 +567,7 @@ export async function prepare(ctx, { entry, flags }) {
         dispatched: false,
         effects: effects(entry, false),
         preview: localPreview(
-          ["stored assessment id and operation id in the 0600 task file", "recipient present", "route from the stored catalog snapshot"],
+          ["stored assessment id and operation id in the 0600 task file", ...(tc.intendedEmailSet ? ["recipient present"] : []), "route from the stored catalog snapshot"],
           ["whether the server binds or recovers an application", "the application id and claim token"],
         ),
         task: taskSummary(tc),
@@ -517,7 +581,9 @@ export async function prepare(ctx, { entry, flags }) {
         filingAuthorization: false,
         paymentAuthority: false,
       },
-      next: [{ command: `ein-llc prepare --confirm-effect ${entry.effect}`, why: "Send the bound prepare (one request)." }],
+      next: [tc.intendedEmailSet
+        ? { command: `ein-llc prepare${options}${recipient} --confirm-effect ${entry.effect}`, why: "Prepare the application for the same recipient." }
+        : { command: `ein-llc prepare${options} --intended-email EMAIL`, why: "Add the recipient's email to preview the application." }],
     };
   }
   const result = await delegate(ctx, tc, "prepare", { kind: "prepare" });
@@ -548,7 +614,7 @@ export async function taskShow(ctx, { flags }) {
   return {
     data: {
       task: taskSummary(tc, result.record),
-      continuation: redactView(ctx, result.view),
+      continuation: assessmentView(ctx, tc, result),
       ...(prepared(result.record) ? { boundary: boundary(result.record) } : {}),
     },
   };
@@ -574,7 +640,7 @@ export async function taskResume(ctx, { entry, flags }) {
       resumed: false,
       reason: "nothing to replay: no prepare is in flight for this task",
       task: taskSummary(tc, result.record),
-      continuation: redactView(ctx, result.view),
+      continuation: assessmentView(ctx, tc, result),
     },
   };
 }
@@ -682,13 +748,46 @@ function loadStatusGrant(ctx, applicationId) {
   }
 }
 
-export async function status(ctx, { flags }) {
-  const applicationId = flags["application-id"];
+function statusApplicationId(ctx, value) {
+  try {
+    const id = ctx.pub.client.validateApplicationId(value);
+    if (id !== "." && id !== "..") return id;
+  } catch (error) {
+    if (error?.code !== "invalid_input") throw error;
+  }
+  throw new CliError({ code: "invalid_input", field: "application-id", message: "use a valid application id" });
+}
+
+function selectFields(value, fields) {
+  return Object.fromEntries(fields.filter((key) => Object.hasOwn(value, key)).map((key) => [key, value[key]]));
+}
+
+function statusTextFields(value, fields) {
+  if (value === null) return null;
+  if (typeof value === "object" && !Array.isArray(value)) {
+    const projected = selectFields(value, fields);
+    if (Object.values(projected).every((item) => item === null || typeof item === "string")) return projected;
+  }
+  throw new CliError({ code: "invalid_response", message: "response does not match the redacted status contract" });
+}
+
+function savedQuote(value) {
+  if (value == null) return null;
+  const exactFields = ["version", "serviceId", "state", "baseCents", "stateFeeCents", "totalCents", "currency", "attemptId"];
+  if (["version", "baseCents", "stateFeeCents", "totalCents"].some((key) => !Number.isSafeInteger(value[key]) || value[key] < 0) ||
+      ["serviceId", "state", "attemptId"].some((key) => typeof value[key] !== "string" || !value[key]) || value.currency !== "usd") {
+    throw new CliError({ code: "invalid_response", message: "response does not match the saved quote contract" });
+  }
+  return selectFields(value, exactFields);
+}
+
+async function readStatus(ctx, value) {
+  const applicationId = statusApplicationId(ctx, value);
   const grant = loadStatusGrant(ctx, applicationId);
   ctx.secrets.push(...ctx.pub.redact.collectSecrets(grant));
   const client = new ctx.pub.client.FormationHttpClient({
     origin: ctx.origin,
-    fetch: ctx.fetch,
+    fetch: readFetch(ctx.fetch),
     timeoutMs: ctx.timeoutMs,
     maxResponseBytes: ctx.maxResponseBytes,
     grantToken: grant,
@@ -696,14 +795,44 @@ export async function status(ctx, { flags }) {
   });
   let result;
   try {
-    result = await client.status({ applicationId });
+    result = await withReadRetries(ctx, () => client.status({ applicationId }));
   } catch (error) {
-    if (error?.name === "HttpClientError" && (error.code === "invalid_grant" || error.code === "insufficient_scope")) {
-      throw authError(error.code, error.message, applicationId, { status: error.status, grantSent: true });
+    if (error?.name === "HttpClientError" && (error.status === 401 || error.status === 403)) {
+      const code = error.status === 401 ? "invalid_grant" : "insufficient_scope";
+      throw authError(code, error.message, applicationId, { status: error.status, grantSent: true });
     }
     throw error;
   }
-  return { origin: ctx.origin, data: redactView(ctx, result) };
+  return result;
+}
+
+export async function status(ctx, { flags }) {
+  const result = await readStatus(ctx, flags["application-id"]);
+  const { status: snapshot } = result;
+  const projected = {
+    ...statusTextFields(snapshot, ["applicationId", "status", "fulfillmentStatus", "assessmentId", "authorizedState", "adviceStatus"]),
+    ...selectFields(snapshot, ["einIssued", "decisionBound", "actionableAuthorized", "filingAuthorization"]),
+    quote: savedQuote(snapshot.quote),
+  };
+  if (snapshot.notes !== undefined) {
+    if (!Array.isArray(snapshot.notes) || snapshot.notes.some((note) => typeof note !== "string")) {
+      throw new CliError({ code: "invalid_response", message: "response does not match the redacted status contract" });
+    }
+    projected.notes = snapshot.notes;
+  }
+  if (snapshot.preparation !== undefined) {
+    projected.preparation = statusTextFields(snapshot.preparation,
+      ["goal", "jurisdiction", "existingEntityStatus", "assessmentOutcome", "providerPath"]);
+  }
+  if (snapshot.nextAction !== undefined) {
+    projected.nextAction = statusTextFields(snapshot.nextAction, ["kind", "url"]);
+  }
+  return { origin: ctx.origin, data: redactView(ctx, { ...result, status: projected }) };
+}
+
+export async function quote(ctx, { flags }) {
+  const { status: snapshot } = await readStatus(ctx, flags["application-id"]);
+  return { origin: ctx.origin, data: redactView(ctx, { applicationId: snapshot.applicationId, quote: savedQuote(snapshot.quote) }) };
 }
 
 // ---------- doctor ----------
@@ -779,7 +908,7 @@ async function reviewRecord(ctx, flags) {
 
 export async function claim(ctx, { flags }) {
   const record = await reviewRecord(ctx, flags);
-  throw humanStepRefusal(record ? { taskId: record.taskId, operationId: record.operationId } : null, record, "claim");
+  throw humanStepRefusal(record, record, "claim");
 }
 
 export async function checkout(ctx, { flags }) {
@@ -787,7 +916,7 @@ export async function checkout(ctx, { flags }) {
   throw new CliError({
     code: "funded_step_refused",
     message: "checkout refused: checkout, payment and signing are human-only. Nothing was sent.",
-    recovery: {
+    recovery: reviewRecovery(record) ?? {
       action: "human_pays_at_checkout",
       instruction: "The claimed human owner reviews the offer and pays at the EIN.LLC checkout from the review URL.",
       ...(record?.reviewUrl ? { reviewUrl: record.reviewUrl } : {}),

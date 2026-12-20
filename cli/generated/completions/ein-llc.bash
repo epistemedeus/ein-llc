@@ -1,9 +1,9 @@
-# bash completion for ein-llc 0.2.2. Generated from src/manifest.mjs; do not edit.
+# bash completion for ein-llc 0.2.3. Generated from src/manifest.mjs; do not edit.
 _ein_llc() {
   local cur cmd flags
   cur="${COMP_WORDS[COMP_CWORD]}"
   if [ "$COMP_CWORD" -eq 1 ]; then
-    COMPREPLY=($(compgen -W "help version schema capabilities compare-states ein-route compliance assess prepare task status doctor claim checkout" -- "$cur")); return
+    COMPREPLY=($(compgen -W "help version schema capabilities compare-states ein-route corridor 5472-deadline compliance assess prepare task status quote doctor claim checkout" -- "$cur")); return
   fi
   if [ "$COMP_CWORD" -eq 2 ] && [[ "$cur" != -* ]]; then
     case "${COMP_WORDS[1]}" in
@@ -20,7 +20,9 @@ _ein_llc() {
     "schema") flags="" ;;
     "capabilities") flags="--offline" ;;
     "compare-states") flags="" ;;
-    "ein-route") flags="--has-ssn-or-itin --principal-business-in-us" ;;
+    "ein-route") flags="--has-ssn-or-itin --principal-business-in-us --entity-formed-in-us" ;;
+    "corridor") flags="--country --goal --locale" ;;
+    "5472-deadline") flags="--formation-state --formation-date --reportable-transactions --part-v-transactions" ;;
     "compliance deadlines") flags="--entity-type --owner-residency --formation-state --formation-date --reportable-transactions --part-v-transactions --format" ;;
     "assess") flags="--dry-run --yes --confirm-effect --input --task-file" ;;
     "prepare") flags="--yes --confirm-effect --task-file --intended-email" ;;
@@ -28,6 +30,7 @@ _ein_llc() {
     "task resume") flags="--yes --confirm-effect --task-file --intended-email" ;;
     "task cancel") flags="--task-file" ;;
     "status") flags="--application-id" ;;
+    "quote") flags="--application-id" ;;
     "doctor") flags="--task-file" ;;
     "claim") flags="--task-file" ;;
     "checkout") flags="--task-file" ;;

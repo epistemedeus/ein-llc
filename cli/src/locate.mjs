@@ -77,11 +77,12 @@ let continuationLoaded;
 export async function continuationClient() {
   if (continuationLoaded) return continuationLoaded;
   const { dir: root, source } = continuationRoot();
-  const [journey, store] = await Promise.all([
+  const [journey, store, catalog] = await Promise.all([
     import(pathToFileURL(join(root, "src/journey.mjs")).href),
     import(pathToFileURL(join(root, "src/store.mjs")).href),
+    import(pathToFileURL(join(root, "src/catalog.mjs")).href),
   ]);
-  continuationLoaded = { root, source, journey, store };
+  continuationLoaded = { root, source, journey, store, catalog };
   return continuationLoaded;
 }
 

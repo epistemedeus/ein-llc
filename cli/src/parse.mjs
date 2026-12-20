@@ -80,8 +80,8 @@ export function coerceFlag(flag, raw) {
     case "date": {
       const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
       const date = match ? new Date(`${value}T00:00:00Z`) : null;
-      if (!date || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
-        throw invalid(flag, "must be a calendar date YYYY-MM-DD");
+      if (!date || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value || Number(match[1]) < 1990 || Number(match[1]) > 2100) {
+        throw invalid(flag, "must be a calendar date YYYY-MM-DD from 1990 to 2100");
       }
       return value;
     }

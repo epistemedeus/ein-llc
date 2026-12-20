@@ -1,7 +1,7 @@
 {
   "$comment": "Generated from src/manifest.mjs by scripts/generate.mjs. Do not edit.",
   "manifestVersion": "ein-llc.cli.manifest.v1",
-  "cliVersion": "0.2.2",
+  "cliVersion": "0.2.3",
   "envelope": "ein-llc.cli.v1",
   "schemaSources": {
     "openapi": "https://ein.llc/api/agent/v1/openapi.json",
@@ -10,8 +10,8 @@
   },
   "hosted": {
     "origin": "https://ein.llc",
-    "observedOn": "2026-11-12",
-    "catalogVersion": "2026-10-01",
+    "observedOn": "2026-12-01",
+    "catalogVersion": "2026-11-23",
     "openapiInfoVersion": "2026-09-12.1",
     "statuses": {
       "served": "Route is in the live service catalog and OpenAPI.",
@@ -66,6 +66,8 @@
     "prepare_refused": "input",
     "task_input_required": "input",
     "identity_changed": "input",
+    "operation_identity_conflict": "input",
+    "operation_payload_mismatch": "input",
     "assessment_expired": "input",
     "assessment_already_bound": "input",
     "missing_grant": "auth",
@@ -122,7 +124,7 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 3,
-        "description": "Bounded retries for read-only GETs on unavailable or rate_limited (default 0, backoff 250 ms doubling)."
+        "description": "Bounded retries for temporary read failures (default 0, backoff 250 ms doubling)."
       },
       "correlation-id": {
         "type": "string",
@@ -328,7 +330,7 @@
     {
       "command": "ein-route",
       "group": "knowledge",
-      "summary": "Explain the IRS EIN channel for these facts.",
+      "summary": "Find IRS options for a new EIN. Use true for yes and false for no. Keep IDs private.",
       "operationId": "explain_ein_route",
       "openapiOperationId": "explainEinRoute",
       "effect": "read_only",
@@ -361,17 +363,167 @@
           "has-ssn-or-itin": {
             "type": "boolean",
             "x-query-param": "hasSsnOrItin",
-            "description": "Responsible party has an SSN or ITIN."
+            "description": "Does the responsible party have a valid SSN or ITIN?"
           },
           "principal-business-in-us": {
             "type": "boolean",
             "x-query-param": "principalBusinessInUs",
-            "description": "Principal place of business is in the United States."
+            "description": "Is the principal place of business in the US or a US territory?"
+          },
+          "entity-formed-in-us": {
+            "type": "boolean",
+            "x-query-param": "entityFormedInUs",
+            "description": "Was the entity formed in the US or a US territory? Omit if unknown for a partial answer."
           }
         },
         "required": [
           "has-ssn-or-itin",
           "principal-business-in-us"
+        ]
+      },
+      "output": {
+        "envelope": "ein-llc.cli.v1"
+      }
+    },
+    {
+      "command": "corridor",
+      "group": "knowledge",
+      "summary": "Get the country-specific route, source links and available offers for a goal.",
+      "operationId": null,
+      "openapiOperationId": null,
+      "effect": "read_only",
+      "auth": "none",
+      "hosted": "served_unlisted",
+      "task": "knowledge.corridor",
+      "wire": [
+        {
+          "component": "app",
+          "id": "GET /api/app/v1/route",
+          "schema": "ein.app.route.v1"
+        }
+      ],
+      "recovery": {
+        "class": "read_retry",
+        "promise": "Read-only GET. Bounded retry with --retries."
+      },
+      "http": {
+        "method": "GET",
+        "path": "/api/app/v1/route"
+      },
+      "args": [],
+      "flags": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "country": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "x-query-param": "country",
+            "description": "ISO 3166-1 alpha-2 country code."
+          },
+          "goal": {
+            "type": "string",
+            "enum": [
+              "stripe",
+              "google_play",
+              "paypal",
+              "bank_account",
+              "ai_agent_payments",
+              "formation",
+              "android_verification",
+              "x_payouts"
+            ],
+            "x-query-param": "goal"
+          },
+          "locale": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}$",
+            "default": "en",
+            "x-query-param": "locale",
+            "description": "EIN.LLC language code. Defaults to en."
+          }
+        },
+        "required": [
+          "country",
+          "goal"
+        ]
+      },
+      "output": {
+        "envelope": "ein-llc.cli.v1"
+      }
+    },
+    {
+      "command": "5472-deadline",
+      "group": "knowledge",
+      "summary": "Get Form 5472 filing obligations and source links for a foreign-owned single-member LLC.",
+      "operationId": "get_compliance_deadlines",
+      "openapiOperationId": "getComplianceDeadlines",
+      "effect": "read_only",
+      "auth": "none",
+      "hosted": "served",
+      "task": "knowledge.form_5472_deadline",
+      "wire": [
+        {
+          "component": "catalog",
+          "id": "get_compliance_deadlines"
+        },
+        {
+          "component": "openapi",
+          "id": "getComplianceDeadlines"
+        }
+      ],
+      "recovery": {
+        "class": "read_retry",
+        "promise": "Read-only GET. Bounded retry with --retries."
+      },
+      "http": {
+        "method": "GET",
+        "path": "/api/agent/v1/compliance-deadlines"
+      },
+      "queryDefaults": {
+        "entityType": "single-member-llc",
+        "ownerResidency": "foreign"
+      },
+      "args": [],
+      "flags": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "formation-state": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "x-query-param": "formationState",
+            "description": "WY, DE, NM, FL, TX, CA or the corresponding state name."
+          },
+          "formation-date": {
+            "type": "string",
+            "format": "date",
+            "x-query-param": "formationDate",
+            "description": "YYYY-MM-DD (1990 to 2100)."
+          },
+          "reportable-transactions": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no",
+              "unknown"
+            ],
+            "x-query-param": "reportableTransactions"
+          },
+          "part-v-transactions": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no",
+              "unknown"
+            ],
+            "x-query-param": "partVTransactions"
+          }
+        },
+        "required": [
+          "formation-state",
+          "formation-date"
         ]
       },
       "output": {
@@ -453,13 +605,14 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 80,
-            "x-query-param": "formationState"
+            "x-query-param": "formationState",
+            "description": "WY, DE, NM, FL, TX, CA or the corresponding state name."
           },
           "formation-date": {
             "type": "string",
             "format": "date",
             "x-query-param": "formationDate",
-            "description": "YYYY-MM-DD."
+            "description": "YYYY-MM-DD (1990 to 2100)."
           },
           "reportable-transactions": {
             "type": "string",
@@ -591,7 +744,7 @@
     {
       "command": "prepare",
       "group": "formation",
-      "summary": "Bound prepare for the task's stored assessment, recipient and operation id, through tools/activation-continuation. Previews unless confirmed. Stops before the human claim.",
+      "summary": "Preview an application using the stored assessment, recipient and operation id. Confirm to prepare it for the recipient to claim.",
       "operationId": "prepare_application",
       "openapiOperationId": "prepareApplication",
       "effect": "provisional_application_write",
@@ -663,7 +816,7 @@
     {
       "command": "task show",
       "group": "task",
-      "summary": "Show the stored task record (redacted view from tools/activation-continuation). No network.",
+      "summary": "Read a redacted copy of the saved task on this device.",
       "operationId": null,
       "openapiOperationId": null,
       "effect": "local_read",
@@ -820,6 +973,58 @@
       "auth": "agent_grant",
       "hosted": "served",
       "task": "formation.status",
+      "wire": [
+        {
+          "component": "catalog",
+          "id": "get_application_status"
+        },
+        {
+          "component": "openapi",
+          "id": "getApplicationStatus"
+        },
+        {
+          "component": "ein-formation-http-client",
+          "id": "FormationHttpClient.status"
+        }
+      ],
+      "recovery": {
+        "class": "read_retry",
+        "promise": "Read-only GET with a human-issued grant."
+      },
+      "http": {
+        "method": "GET",
+        "path": "/api/agent/v1/applications/{applicationId}/status"
+      },
+      "args": [],
+      "flags": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "application-id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Application id."
+          }
+        },
+        "required": [
+          "application-id"
+        ]
+      },
+      "output": {
+        "envelope": "ein-llc.cli.v1"
+      }
+    },
+    {
+      "command": "quote",
+      "group": "formation",
+      "summary": "Read the application's saved quote with its status grant. An application without a saved quote returns null.",
+      "operationId": "get_application_status",
+      "openapiOperationId": "getApplicationStatus",
+      "effect": "read_only",
+      "auth": "agent_grant",
+      "hosted": "served",
+      "task": "formation.quote",
       "wire": [
         {
           "component": "catalog",
